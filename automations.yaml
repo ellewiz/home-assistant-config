@@ -6260,9 +6260,8 @@
   mode: single
 - id: ac_season_wind_down_score_notify
   alias: 'AC — Season Wind-Down: Score & Notify'
-  description: Rebuilt 2026-09-03 after automations.yaml SMB truncation lost the original.
-    Score/reason for when it's safe to shut the two AC units off for the season; see
-    project memory project_ac_season_wind_down.md for full design notes.
+  description: 'Scores when it is safe to shut both AC units off for the season and
+    notifies. Design notes: automation_notes_archive.md.'
   triggers:
   - hours: /3
     trigger: time_pattern
@@ -6365,14 +6364,9 @@
   mode: single
 - id: bedroom_ac_idle_shutoff_when_satisfied_v1
   alias: Bedroom AC — Idle Shutoff When Satisfied (v1)
-  description: Built 2026-09-05 after data showed the bedroom AC fan idles ~14.5h/day
-    drawing ~120W with the compressor off and the room already below setpoint. Checks
-    every 15 min; if powered, compressor off, and bedside temp is at least 1F below
-    the dial, kills hvac_mode to stop the fan draw and marks input_boolean.bedroom_ac_idle_shutoff_active
-    so the restore half of this automation (and only this automation) knows it, not
-    her, turned it off. Restores to cool/none the moment bedside temp reaches the
-    dial again. Never touches a unit she turned off herself (marker stays off in that
-    case). Not tuned yet, first version.
+  description: 'Every 15 min: if the bedroom AC is on, compressor off and the room
+    is 1F+ below the dial, turns it off to stop the idle fan draw; restores cool at
+    the dial.'
   triggers:
   - id: tick
     minutes: /15
@@ -6455,13 +6449,9 @@
   mode: single
 - id: lr_ac_idle_shutoff_when_satisfied_v1
   alias: Living Room AC — Idle Shutoff When Satisfied (v1)
-  description: 'Built 2026-09-05, companion to the bedroom version. LR fan idles ~16.9h/day
-    at ~122W with the compressor off. Every 15 min: if powered, compressor off, and
-    coffee-table temp is at least 1F below the dial, kills hvac_mode and marks input_boolean.lr_ac_idle_shutoff_active.
-    Restores to cool when temp reaches the dial again — preset goes back to none if
-    pre-cool (input_boolean.lr_ac_precool_active) is still running its peak-heat window,
-    otherwise eco (LR''s normal steady state). Never touches a unit she turned off
-    herself. Not tuned yet, first version.'
+  description: 'Every 15 min: if the LR AC is on, compressor off and the room is 1F+
+    below the dial, turns it off to stop the idle fan draw; restores cool (eco, or
+    none during pre-cool) at the dial.'
   triggers:
   - id: tick
     minutes: /15
@@ -6544,17 +6534,8 @@
   mode: single
 - id: lr_ac_precool_ahead_of_peak_heat_v1
   alias: Living Room AC — Pre-cool Ahead of Forecasted Peak Heat (v1)
-  description: 'Built 2026-09-05. Revives the precool idea shelved 2026-08-22 (proximity
-    trigger was killed by the pulldown-rate math) with a fix for the eco-override
-    bug found the same day this was built: eco carries its own ~73F internal reference
-    and ignores an explicit set_temperature, so nudging the dial while in eco does
-    nothing. Instead this LEAVES eco entirely (cool/none, full compressor power, same
-    explicit target it already had) for the forecast window, on days the twice_daily
-    forecast for weather.kttn_daynight puts today''s daytime high at 80F or above
-    — the bucket where LR''s Sept 4 duty cycle hit 82% and the room lost ground for
-    the first 3 hours of a 6h run. Restores eco at 18:00. Costs eco''s ~20-30% power
-    savings during the window; buys cooling margin before the real peak hits. Thresholds/times
-    not tuned yet, first version.'
+  description: On days forecast at 80F or above, takes the living room AC out of eco
+    (cool, no preset) ahead of the peak heat and restores eco at 18:00.
   triggers:
   - at: '11:00:00'
     id: start_precool
@@ -6659,10 +6640,8 @@
   mode: single
 - id: bedroom_ac_snapshot_window_score_at_bedtime_v1
   alias: Bedroom AC — Snapshot Window Score At Bedtime (v1)
-  description: Built 2026-09-05, feeds the morning mismatch check. Window Score recalculates
-    every 3h, so it drifts over the night; this freezes the value at the moment she
-    gets in bed into input_number.window_score_at_bedtime for a stable comparison
-    point the next morning.
+  description: Freezes Window Score into input_number.window_score_at_bedtime at bedtime,
+    for the morning mismatch check.
   triggers:
   - entity_id: input_boolean.in_bed
     for: 00:00:05
@@ -6687,11 +6666,8 @@
   mode: single
 - id: bedroom_ac_overnight_cooling_vs_window_score_check_v1
   alias: Bedroom AC — Overnight Cooling vs Window Score Check (v1)
-  description: 'Built 2026-09-05. Window Score only ever notifies, never touches the
-    AC — deliberately, since it can''t know whether windows were actually opened.
-    This just flags the mismatch: a good-or-better score (>=55) alongside real overnight
-    compressor runtime (>=20 min on the rolling 24h sensor). Quiet otherwise. Mirrors
-    the LR morning-restore trigger shape (woke_up + 10:00 backstop) for consistency.'
+  description: Morning notice when the bedtime Window Score was 55+ but the bedroom
+    AC compressor still ran 20+ min overnight. Notify only.
   triggers:
   - entity_id: input_boolean.in_bed
     for: 00:00:05
@@ -6730,10 +6706,9 @@
   mode: single
 - id: '1789577700080'
   alias: 'Sonos: Broadcast Health Check at Bedtime'
-  description: At bedtime, reloads the Sonos integration and silently probes the group-snapshot
-    call that breaks when the cross_fade coordinator-desync bug is present. Skips
-    for the night if any of the four speakers is still playing. Flags input_boolean.sonos_broadcast_check_failed
-    if the probe still errors after the reload.
+  description: At bedtime, reloads Sonos and probes the group-snapshot call; flags
+    input_boolean.sonos_broadcast_check_failed if it still errors. Skips if a speaker
+    is playing.
   triggers:
   - entity_id: input_boolean.in_bed
     from: 'off'
@@ -6889,10 +6864,8 @@
   mode: single
 - id: bedroom_windows_open_too_cold_v1
   alias: Bedroom — Windows Open, Too Cold Outside (v1)
-  description: Pushes when the bedroom windows are open and outdoor temp is under
-    45F, while you are not in bed. Re-alerts at most every 3h while still cold; always
-    alerts on a fresh window-open. Overnight cold is covered by the 9pm Cold Overnight
-    check.
+  description: Pushes when the bedroom windows are open, it is under 45F outside and
+    you are not in bed. Re-alerts at most every 3h.
   triggers:
   - attribute: temperature
     below: 45
@@ -6945,10 +6918,8 @@
   mode: single
 - id: bedroom_close_windows_before_leaving_v1
   alias: Bedroom — Close Windows Before Leaving (v1)
-  description: 'Office days: 15 min before the Wake up event ends, pushes a close-the-windows
-    notice if the bedroom windows are open and the forecast until 6pm is 80F+, 40%+
-    rain/snow, or drops below 45F from 1 hour after leaving on (the cool morning you
-    leave in is ignored).'
+  description: 'Office days, 15 min before the Wake up event ends: pushes a close-the-windows
+    notice if they are open and the forecast to 6pm is hot, wet or cold.'
   triggers:
   - entity_id: calendar.master_calendar
     event: end

@@ -6,5 +6,5 @@ device_id_uses=8
 # The longest one today is 108 characters.
 description_max_chars=200
 # Automations whose WHOLE description (all folded lines together) exceeds description_max_chars.
-# There were 9 on 2026-11-11. Shorten one, then lower this number.
-long_descriptions=9
+# There were 9 on 2026-11-11; all nine were shortened on 2026-12-07 (full text in automation_notes_archive.md).
+long_descriptions=0
