@@ -27,12 +27,16 @@ alert_light_flash:
         _targets: "{{ targets }}"
         _rgb: "{{ rgb_color | default([0, 255, 0]) }}"
         _pulses: "{{ pulses | default(2) | int }}"
+        # Expand light groups to their member lights, so each lamp is snapshotted
+        # and restored on its own (a group snapshot restores one averaged
+        # brightness to every member - 2026-12-07).
+        _snapshot: "{{ expand(targets) | map(attribute='entity_id') | unique | list }}"
 
     # Snapshot current light state so we return to exactly how it was
     - action: scene.create
       data:
         scene_id: alert_light_flash_snapshot
-        snapshot_entities: "{{ _targets }}"
+        snapshot_entities: "{{ _snapshot }}"
 
     - repeat:
         count: "{{ _pulses }}"
