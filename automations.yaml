@@ -141,7 +141,7 @@
             entity_id: scene.bedroom_energize
   mode: restart
 - id: '1639287271338'
-  alias: Bedroom — Motion Lights (v3, Nightlight After 10pm)
+  alias: Bedroom — Motion Lights (v4, Nightlight After 10pm, Keeps Warm Glow)
   triggers:
   - trigger: state
     entity_id: binary_sensor.hue_motion_sensor_2_motion
@@ -175,6 +175,17 @@
       windows never overlap.'
   actions:
   - choose:
+    - alias: 21:00–22:00 with lamps already on (work-night warm glow) — leave the
+        glow alone
+      conditions:
+      - condition: time
+        after: '21:00:00'
+        before: '22:00:00'
+      - condition: state
+        entity_id: light.bedroom_lights
+        state: 'on'
+      sequence:
+      - stop: Warm glow already on; skip Natural Light
     - alias: Late night (22:00–05:30) — dim red nightlight
       conditions:
       - condition: time
@@ -2673,7 +2684,8 @@
         }}"{% endif %}.
   mode: single
 - id: living_room_late_night_sleep_dim
-  alias: Living Room — Late-Night Sleep Dim (v3, Guest Hold Until 08:00)
+  alias: Living Room — Late-Night Sleep Dim (v4, Work-Night Plain Light, Guest Hold
+    Until 08:00)
   triggers:
   - at: '21:00:00'
     id: night_start_work
@@ -2726,12 +2738,14 @@
         action: switch.turn_on
         target:
           entity_id: switch.adaptive_lighting_sleep_mode_living_room_lights
-      - alias: Set LR AL sleep level to ~10% warm (self-heal against restart)
+      - alias: 'Set LR AL sleep level: work nights plain 45% / 3000K (not couch-cozy),
+          other nights ~10% warm'
         action: adaptive_lighting.change_switch_settings
         data:
           entity_id: switch.adaptive_lighting_living_room_lights
-          sleep_brightness: 10
-          sleep_color_temp: 2200
+          sleep_brightness: '{{ 45 if trigger.id == ''night_start_work'' else 10 }}'
+          sleep_color_temp: '{{ 3000 if trigger.id == ''night_start_work'' else 2200
+            }}'
     - alias: Release sleep-dim at 05:30 (held until 08:00 while guests is on)
       conditions:
       - condition: trigger
@@ -7382,4 +7396,72 @@
       message: 'Bed-window nudge failsafe: restart inside the hold window, lamps handed
         back to Adaptive Lighting. The TV was left as it was.'
       name: Sleep Log
+  mode: single
+- id: bedroom_work_night_warm_glow
+  alias: Bedroom — Work-Night Warm Glow (v1)
+  description: 'Pulls Lara upstairs after the 9 PM work-night TV shutoff: bedroom
+    lamps warm and low. Off via in_bed (Lights Off manager) or 23:00 backstop.'
+  triggers:
+  - at: '21:00:00'
+    id: glow_on
+    trigger: time
+  - at: '23:00:00'
+    id: backstop_off
+    trigger: time
+  conditions:
+  - condition: state
+    entity_id: calendar.vacation
+    state: 'off'
+  - condition: state
+    entity_id: input_boolean.guests
+    state: 'off'
+  - condition: state
+    entity_id: input_boolean.in_bed
+    state: 'off'
+  actions:
+  - choose:
+    - alias: 21:00 work night, home, bedroom dark — warm glow on
+      conditions:
+      - condition: trigger
+        id: glow_on
+      - condition: state
+        entity_id: input_boolean.workday_tomorrow
+        state: 'on'
+      - condition: state
+        entity_id: person.lara_wiz
+        state: home
+      - condition: state
+        entity_id: light.bedroom_lights
+        state: 'off'
+      sequence:
+      - action: light.turn_on
+        data:
+          brightness_pct: 30
+          color_temp_kelvin: 2200
+          transition: 5
+        target:
+          entity_id: light.bedroom_lights
+      - action: logbook.log
+        data:
+          message: Work-night warm glow on in the bedroom
+          name: Sleep Log
+    - alias: 23:00 backstop — still not in bed and bedroom empty, turn the glow off
+      conditions:
+      - condition: trigger
+        id: backstop_off
+      - condition: state
+        entity_id: light.bedroom_lights
+        state: 'on'
+      - condition: state
+        entity_id: binary_sensor.bedroom_bedroom_presence_sensor_presence
+        state: 'off'
+      - condition: state
+        entity_id: binary_sensor.hue_motion_sensor_2_motion
+        state: 'off'
+      sequence:
+      - action: light.turn_off
+        data:
+          transition: 5
+        target:
+          entity_id: light.bedroom_lights
   mode: single
