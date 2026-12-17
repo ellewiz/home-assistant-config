@@ -5720,7 +5720,9 @@
       note: Already off. Asserting it is a no-op and keeps the end state unconditional.
   mode: single
 - id: alert_ting_hazard
-  alias: 'Alert: Ting Fire Hazard / Frozen Pipe (v3)'
+  alias: 'Alert: Ting Fire Hazard / Frozen Pipe (v4)'
+  description: Critical alert only when Ting's own verdict is a hazard; reviewed no-hazard
+    blips get a silent heads-up. Notes in automation_notes_archive.md.
   triggers:
   - entity_id: binary_sensor.710b782e7_fire_hazard
     for: 00:00:30
@@ -5739,6 +5741,22 @@
     from: 'off'
     id: unverified
     to: 'on'
+    trigger: state
+  - entity_id: sensor.710b782e7_electrical_fire_hazard_message
+    for: 00:00:30
+    from: No Hazards Detected
+    id: electrical_escalated
+    not_to:
+    - unknown
+    - unavailable
+    trigger: state
+  - entity_id: sensor.710b782e7_unverified_fire_hazard_message
+    for: 00:00:30
+    from: No Hazards Detected
+    id: unverified_escalated
+    not_to:
+    - unknown
+    - unavailable
     trigger: state
   - entity_id: binary_sensor.710b782e7_frozen_pipe_risk
     for: 00:05:00
@@ -5763,7 +5781,7 @@
     trigger: state
   actions:
   - choose:
-    - alias: Confirmed fire hazard - critical, breaks through Do Not Disturb
+    - alias: Confirmed fire hazard (Ting isFire) - critical + Sonos
       conditions:
       - condition: trigger
         id: fire
@@ -5777,68 +5795,134 @@
                 name: default
                 volume: 1
             tag: ting_fire_hazard
-          message: 'Ting detected a fire hazard. {{ states(''sensor.710b782e7_hazard_message'')
-            }} (status: {{ states(''sensor.710b782e7_hazard_status'') }})'
-          title: "\U0001F6A8 TING: FIRE HAZARD"
-      - alias: Speak it on every available Sonos - NOT gated on in_bed, this one has
-          to wake her
-        action: script.sonos_broadcast
+          message: 'Ting says: {{ states(''sensor.710b782e7_hazard_message'') }} (status
+            {{ states(''sensor.710b782e7_hazard_status'') }})'
+          title: "\U0001F525 Ting: FIRE HAZARD. Check the Ting app now"
+      - action: script.sonos_broadcast
+        alias: Speak it on every available Sonos - NOT gated on in_bed
         data:
-          players: '{{ integration_entities(''sonos'') | select(''match'',''media_player'')
-            | reject(''is_state'',''unavailable'') | reject(''is_state'',''unknown'')
-            | list }}'
-          volume: 0.85
-          restore: true
-          ungroup: true
           message: Attention. Ting has detected a fire hazard. Repeat. Ting has detected
             a fire hazard. Check the Ting app now.
-    - alias: Confirmed electrical fire hazard - critical, breaks through Do Not Disturb
-      conditions:
-      - condition: trigger
-        id: electrical
-      sequence:
-      - action: notify.mobile_app_iphone
-        data:
-          data:
-            push:
-              sound:
-                critical: 1
-                name: default
-                volume: 1
-            tag: ting_electrical_fire_hazard
-          message: 'Ting detected an electrical fire hazard. {{ states(''sensor.710b782e7_electrical_fire_hazard_message'')
-            }} (status: {{ states(''sensor.710b782e7_electrical_fire_hazard_status'')
-            }}, level {{ states(''sensor.710b782e7_electrical_fire_hazard_level'')
-            }})'
-          title: "\U0001F6A8 TING: ELECTRICAL FIRE HAZARD"
-      - alias: Speak it on every available Sonos - NOT gated on in_bed, this one has
-          to wake her
-        action: script.sonos_broadcast
-        data:
           players: '{{ integration_entities(''sonos'') | select(''match'',''media_player'')
             | reject(''is_state'',''unavailable'') | reject(''is_state'',''unknown'')
             | list }}'
-          volume: 0.85
           restore: true
           ungroup: true
-          message: Attention. Ting has detected an electrical fire hazard. Repeat.
-            An electrical fire hazard. Check the Ting app now.
-    - alias: Unverified fire hazard - time-sensitive, NOT critical; titled UNVERIFIED
-        so it is distinguishable at a glance
+          volume: 0.85
+    - alias: Electrical fire hazard (sensor on, or Ting's message escalated while
+        on)
       conditions:
-      - condition: trigger
-        id: unverified
+      - condition: or
+        conditions:
+        - condition: trigger
+          id: electrical
+        - condition: and
+          conditions:
+          - condition: trigger
+            id: electrical_escalated
+          - condition: state
+            entity_id: binary_sensor.710b782e7_electrical_fire_hazard
+            for: 00:01:00
+            state: 'on'
       sequence:
-      - action: notify.mobile_app_iphone
-        data:
+      - else:
+        - action: notify.mobile_app_iphone
+          alias: Reviewed, no hazard - silent heads-up, no Sonos
           data:
-            push:
-              interruption-level: time-sensitive
-            tag: ting_unverified_fire_hazard
-          message: 'Ting detected possible arcing, not yet confirmed by review. {{
-            states(''sensor.710b782e7_unverified_fire_hazard_message'') }} (status:
-            {{ states(''sensor.710b782e7_unverified_fire_hazard_status'') }})'
-          title: '⚠️ TING: UNVERIFIED fire hazard'
+            data:
+              push:
+                interruption-level: passive
+              tag: ting_electrical_fire_hazard
+            message: 'Ting logged a small electrical blip (level {{ states(''sensor.710b782e7_electrical_fire_hazard_level'')
+              }}, {{ states(''sensor.710b782e7_electrical_fire_hazard_status'') }}).
+              Ting''s verdict: {{ states(''sensor.710b782e7_electrical_fire_hazard_message'')
+              }}.'
+            title: 'Ting: blip reviewed, no hazard. No action needed'
+        if:
+        - alias: 'Real hazard: Ting''s message is not ''No Hazards Detected'' (unreadable
+            counts as real), or Ting''s main fire flag is on'
+          condition: or
+          conditions:
+          - condition: not
+            conditions:
+            - condition: state
+              entity_id: sensor.710b782e7_electrical_fire_hazard_message
+              state: No Hazards Detected
+          - condition: state
+            entity_id: binary_sensor.710b782e7_fire_hazard
+            state: 'on'
+        then:
+        - action: notify.mobile_app_iphone
+          data:
+            data:
+              push:
+                sound:
+                  critical: 1
+                  name: default
+                  volume: 1
+              tag: ting_electrical_fire_hazard
+            message: 'Ting says: {{ states(''sensor.710b782e7_electrical_fire_hazard_message'')
+              }} (status {{ states(''sensor.710b782e7_electrical_fire_hazard_status'')
+              }}, level {{ states(''sensor.710b782e7_electrical_fire_hazard_level'')
+              }})'
+            title: "\U0001F525 Ting: ELECTRICAL FIRE HAZARD. Check the Ting app now"
+        - action: script.sonos_broadcast
+          alias: Speak it on every available Sonos - NOT gated on in_bed
+          data:
+            message: Attention. Ting has detected an electrical fire hazard. Repeat.
+              An electrical fire hazard. Check the Ting app now.
+            players: '{{ integration_entities(''sonos'') | select(''match'',''media_player'')
+              | reject(''is_state'',''unavailable'') | reject(''is_state'',''unknown'')
+              | list }}'
+            restore: true
+            ungroup: true
+            volume: 0.85
+    - alias: Unverified fire hazard (sensor on, or message escalated while on) - time-sensitive,
+        never critical
+      conditions:
+      - condition: or
+        conditions:
+        - condition: trigger
+          id: unverified
+        - condition: and
+          conditions:
+          - condition: trigger
+            id: unverified_escalated
+          - condition: state
+            entity_id: binary_sensor.710b782e7_unverified_fire_hazard
+            for: 00:01:00
+            state: 'on'
+      sequence:
+      - else:
+        - action: notify.mobile_app_iphone
+          data:
+            data:
+              push:
+                interruption-level: passive
+              tag: ting_unverified_fire_hazard
+            message: 'Ting logged a small unverified blip ({{ states(''sensor.710b782e7_unverified_fire_hazard_status'')
+              }}). Ting''s verdict: {{ states(''sensor.710b782e7_unverified_fire_hazard_message'')
+              }}.'
+            title: 'Ting: blip reviewed, no hazard. No action needed'
+        if:
+        - alias: 'Real: Ting''s message is not ''No Hazards Detected'' (unreadable
+            counts as real)'
+          condition: not
+          conditions:
+          - condition: state
+            entity_id: sensor.710b782e7_unverified_fire_hazard_message
+            state: No Hazards Detected
+        then:
+        - action: notify.mobile_app_iphone
+          data:
+            data:
+              push:
+                interruption-level: time-sensitive
+              tag: ting_unverified_fire_hazard
+            message: 'Possible arcing, not yet confirmed by Ting''s review. Ting says:
+              {{ states(''sensor.710b782e7_unverified_fire_hazard_message'') }} (status
+              {{ states(''sensor.710b782e7_unverified_fire_hazard_status'') }})'
+            title: '⚠️ Ting: UNVERIFIED fire hazard. Check the Ting app'
     - alias: Frozen pipe risk - normal push, deliberately not critical
       conditions:
       - condition: trigger
@@ -5853,8 +5937,8 @@
           message: Ting flagged a frozen pipe risk. {{ states('sensor.710b782e7_hazard_message')
             }}
           title: "\U0001F9CA Ting: frozen pipe risk"
-    - alias: Any fire hazard cleared - normal push so the alert is closed out, not
-        left hanging
+    - alias: Fire hazard sensor back to off - silent, replaces that sensor's earlier
+        notification
       conditions:
       - condition: trigger
         id: fire_cleared
@@ -5863,11 +5947,17 @@
         data:
           data:
             push:
-              interruption-level: active
-            tag: ting_hazard_cleared
-          message: '{{ trigger.to_state.attributes.friendly_name }} went back to clear.
-            Current status: {{ states(''sensor.710b782e7_hazard_message'') }}'
-          title: '✅ Ting: hazard cleared'
+              interruption-level: passive
+            tag: '{{ {''binary_sensor.710b782e7_fire_hazard'': ''ting_fire_hazard'',
+              ''binary_sensor.710b782e7_electrical_fire_hazard'': ''ting_electrical_fire_hazard'',
+              ''binary_sensor.710b782e7_unverified_fire_hazard'': ''ting_unverified_fire_hazard''}.get(trigger.entity_id,
+              ''ting_hazard_cleared'') }}'
+          message: '{{ {''binary_sensor.710b782e7_fire_hazard'': ''Fire hazard'',
+            ''binary_sensor.710b782e7_electrical_fire_hazard'': ''Electrical fire
+            hazard'', ''binary_sensor.710b782e7_unverified_fire_hazard'': ''Unverified
+            fire hazard''}.get(trigger.entity_id, ''Ting hazard'') }} is clear again.
+            Ting says: {{ states(''sensor.710b782e7_hazard_message'') }}'
+          title: '✅ Ting: back to normal'
     - alias: Frozen pipe risk cleared
       conditions:
       - condition: trigger
