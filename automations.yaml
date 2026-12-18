@@ -7555,3 +7555,103 @@
         target:
           entity_id: light.bedroom_lights
   mode: single
+- id: wake_alarm_night_before_apple_music_check
+  alias: 'Wake Alarm: Night-Before Apple Music Check (v1)'
+  description: 10h before a Wake up event, plays Lofi Sleep muted on the Basement
+    Sonos to prove Apple Music is still signed in; pushes if not.
+  triggers:
+  - entity_id: calendar.master_calendar
+    event: start
+    offset: '-10:00:00'
+    trigger: calendar
+  conditions:
+  - condition: state
+    entity_id: calendar.vacation
+    state: 'off'
+  - condition: template
+    value_template: '{{ ''wake up'' in (trigger.calendar_event.summary | lower | trim)
+      }}'
+  actions:
+  - alias: Check 1 — Bedroom speaker reachable
+    if:
+    - condition: state
+      entity_id: media_player.bedroom_frame
+      state:
+      - unavailable
+      - unknown
+    then:
+    - action: notify.mobile_app_iphone
+      data:
+        message: The bedroom speaker is unavailable in Home Assistant, so tomorrow's
+          wake alarm can't play on it. Power-cycle the speaker tonight.
+        title: ⚠️ Bedroom Sonos is offline
+  - alias: Check 2 — Skip the test if the Basement speaker is busy or grouped
+    if:
+    - condition: or
+      conditions:
+      - condition: state
+        entity_id: media_player.basement
+        state:
+        - playing
+        - unavailable
+        - unknown
+      - condition: template
+        value_template: '{{ state_attr(''media_player.basement'', ''group_members'')
+          | default([], true) | length > 1 }}'
+    then:
+    - action: notify.mobile_app_iphone
+      data:
+        message: The Basement Sonos was busy, grouped or offline ({{ states('media_player.basement')
+          }}), so tonight's Apple Music check didn't run.
+        title: Apple Music check skipped
+    - stop: Basement speaker not free for the test
+  - action: sonos.snapshot
+    alias: Check 2 — Snapshot the Basement speaker so volume and mute come back as
+      they were
+    data:
+      entity_id: media_player.basement
+      with_group: false
+  - action: media_player.volume_mute
+    alias: Check 2 — Mute before playing
+    data:
+      is_volume_muted: true
+    target:
+      entity_id: media_player.basement
+  - action: media_player.play_media
+    alias: Check 2 — Start the Lofi Sleep favorite (Apple Music)
+    continue_on_error: true
+    data:
+      media_content_id: FV:2/57
+      media_content_type: favorite_item_id
+    target:
+      entity_id: media_player.basement
+  - alias: Check 2 — Wait for it to actually play
+    continue_on_timeout: true
+    timeout: 00:00:20
+    wait_template: '{{ is_state(''media_player.basement'', ''playing'') }}'
+  - variables:
+      apple_music_ok: '{{ wait.completed }}'
+  - action: media_player.media_stop
+    alias: Check 2 — Stop the test stream
+    continue_on_error: true
+    target:
+      entity_id: media_player.basement
+  - delay: 00:00:02
+  - action: sonos.restore
+    alias: Check 2 — Restore the Basement speaker
+    continue_on_error: true
+    data:
+      entity_id: media_player.basement
+      with_group: false
+  - alias: Check 2 — Alert if Apple Music failed
+    if:
+    - condition: template
+      value_template: '{{ not apple_music_ok }}'
+    then:
+    - action: notify.mobile_app_iphone
+      data:
+        message: Tonight's test couldn't play Lofi Sleep, so tomorrow's wake music
+          will fail. Open the Sonos app and reauthorize Apple Music. The beep alarm
+          will still sound either way.
+        title: ⚠️ Apple Music is signed out on Sonos
+  mode: single
