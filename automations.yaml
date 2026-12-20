@@ -7655,3 +7655,71 @@
           will still sound either way.
         title: ⚠️ Apple Music is signed out on Sonos
   mode: single
+- id: internet_close_open_outage_after_restart
+  alias: 'Internet: Close Open Outage After Restart'
+  description: 'Logs the outage end when the internet comes back without a clean off-to-on
+    (restart, power cut). No push; the alibi stays with Internet: Restored.'
+  triggers:
+  - entity_id: binary_sensor.internet
+    for: 00:00:30
+    id: recovered_unclean
+    not_from: 'off'
+    to: 'on'
+    trigger: state
+  - event: start
+    id: ha_start
+    trigger: homeassistant
+  conditions: []
+  actions:
+  - if:
+    - condition: trigger
+      id: ha_start
+    then:
+    - alias: Give the WAN probe time to report after startup
+      delay: 00:02:00
+  - condition: state
+    entity_id: binary_sensor.internet
+    state: 'on'
+  - alias: Only when an outage start is newer than the last end
+    condition: template
+    value_template: '{% set s = state_attr(''input_datetime.internet_outage_start'',''timestamp'')
+      %}{% set e = state_attr(''input_datetime.internet_outage_end'',''timestamp'')
+      %}{{ s is not none and (e is none or s > e) }}'
+  - action: input_datetime.set_datetime
+    alias: Close the outage at the time it was seen back
+    data:
+      timestamp: '{{ now().timestamp() }}'
+    target:
+      entity_id: input_datetime.internet_outage_end
+  max_exceeded: silent
+  mode: single
+- id: maintenance_count_unavailable_needs_a_look
+  alias: 'Maintenance: Count Unavailable Needs a Look'
+  description: Writes the Needs a look count to a helper once a minute. Same hide
+    rules as the dashboard card; change both together.
+  triggers:
+  - minutes: /1
+    trigger: time_pattern
+  - event: start
+    trigger: homeassistant
+  conditions: []
+  actions:
+  - action: input_number.set_value
+    alias: Count unavailable or unknown entities that aren't expected
+    data:
+      value: "{%- set lbl = 'expected_unavailable' -%}\n{%- set stateless = ['button','input_button','scene','stt','tts','notify','event','conversation','wake_word','ai_task','image']
+        -%}\n{%- set tv_off = states('media_player.living_room_65_roku_plus_series_4k_tv')
+        in ['off','unavailable','standby'] -%}\n{%- set saving = is_state('binary_sensor.johnny_tracker_power_saving','on')
+        -%}\n{%- set mobile = integration_entities('mobile_app') -%}\n{%- set roku
+        = integration_entities('roku') -%}\n{%- set ns = namespace(n=0) -%}\n{%- for
+        s in states | selectattr('state','in',['unavailable','unknown']) -%}\n  {%-
+        set e = s.entity_id -%}\n  {%- set d = device_id(e) -%}\n  {%- set hide =
+        lbl in labels(e)\n      or (d and lbl in labels(d))\n      or (s.domain in
+        stateless and s.state == 'unknown')\n      or (s.domain == 'select' and e.endswith('_scene')
+        and s.state == 'unknown')\n      or e in mobile\n      or (e in roku and tv_off)\n
+        \     or (e.startswith('switch.johnny_') and saving) -%}\n  {%- if not hide
+        -%}{%- set ns.n = ns.n + 1 -%}{%- endif -%}\n{%- endfor -%}\n{{ ns.n }}"
+    target:
+      entity_id: input_number.unavailable_needs_a_look
+  max_exceeded: silent
+  mode: single
