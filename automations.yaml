@@ -420,7 +420,6 @@
       to: 'off'
       for:
         minutes: 3
-    continue_on_timeout: false
   - action: light.turn_off
     target:
       area_id: kitchen
@@ -607,10 +606,15 @@
   mode: single
 - id: '1758081142295'
   alias: TV off regular night
-  description: ''
+  description: 'Work nights: wind-down announcement at 20:30, TV off at 21:00. Separate
+    triggers so a restart in between can''t cancel the shutoff.'
   triggers:
   - at: '20:30:00'
-    platform: time
+    id: announce
+    trigger: time
+  - at: '21:00:00'
+    id: shutoff
+    trigger: time
   conditions:
   - condition: state
     entity_id: input_boolean.workday_tomorrow
@@ -626,21 +630,30 @@
     entity_id: calendar.vacation
     state: 'off'
   actions:
-  - action: script.sonos_say
-    data:
-      restore: true
-      ungroup: true
-      player: media_player.living_room_arc
-      message: Begin winding down. Shutdown in 30 minutes
-      volume: 0.62
-  - delay:
-      minutes: 30
-  - action: script.graceful_tv_exit
-  - action: switch.turn_on
-    metadata: {}
-    target:
-      entity_id: switch.adaptive_lighting_sleep_mode_living_room_lights
-    data: {}
+  - choose:
+    - alias: 20:30 - Wind-down announcement
+      conditions:
+      - condition: trigger
+        id: announce
+      sequence:
+      - action: script.sonos_say
+        data:
+          message: Begin winding down. Shutdown in 30 minutes
+          player: media_player.living_room_arc
+          restore: true
+          ungroup: true
+          volume: 0.62
+    - alias: 21:00 - TV off, then living room sleep mode
+      conditions:
+      - condition: trigger
+        id: shutoff
+      sequence:
+      - action: script.graceful_tv_exit
+      - action: switch.turn_on
+        data: {}
+        metadata: {}
+        target:
+          entity_id: switch.adaptive_lighting_sleep_mode_living_room_lights
   mode: single
 - id: '1758763117719'
   alias: Living Room — Ambient Manager (Lux On/Off) (v4, Guest Quiet Hours)
@@ -876,7 +889,6 @@
     data:
       transition: 5
   mode: restart
-  max_exceeded: silent
 - id: '1763032936247'
   alias: Living Room — Morning Lights (v6, Lux + Presence + Already-On Guard + Guest
     Quiet Hours)
@@ -1402,15 +1414,43 @@
   - platform: homeassistant
     event: start
     id: pollen_startup
+  - trigger: state
+    entity_id:
+    - sensor.google_pollen_tree
+    - sensor.google_pollen_grass
+    - sensor.google_pollen_weed
+    not_to:
+    - unknown
+    - unavailable
+    id: google_changed
   conditions:
   - condition: state
     entity_id: calendar.vacation
     state: 'off'
   actions:
-  - alias: Wait for the pollen index to have a real value (repopulates after a restart)
-    wait_template: '{{ states(''sensor.total_pollen_index'') | int(-1) >= 0 }}'
+  - alias: Wait for the pollen index and Google readings to have real values (repopulate
+      after a restart)
+    wait_template: '{{ states(''sensor.total_pollen_index'') | int(-1) >= 0 and [''sensor.google_pollen_tree'',
+      ''sensor.google_pollen_grass'', ''sensor.google_pollen_weed''] | select(''has_value'')
+      | list | count == 3 }}'
     timeout: 00:03:00
     continue_on_timeout: true
+  - alias: Stop if Google reads 0 for trees, grass and weeds (an unavailable sensor
+      does not block)
+    condition: not
+    conditions:
+    - condition: numeric_state
+      entity_id:
+      - sensor.google_pollen_tree
+      - sensor.google_pollen_grass
+      - sensor.google_pollen_weed
+      below: 1
+  - alias: Note for the message when Google could not confirm
+    variables:
+      google_note: '{% set g = [''sensor.google_pollen_tree'', ''sensor.google_pollen_grass'',
+        ''sensor.google_pollen_weed''] %}{{ '''' if g | select(''has_value'') | list
+        | count == 3 or g | map(''states'') | map(''int'', 0) | max > 0 else ''Google
+        unavailable, based on Kleenex only.'' }}'
   - choose:
     - conditions:
       - condition: numeric_state
@@ -1424,7 +1464,8 @@
         data:
           title: "\U0001F6A8 Pollen Very High"
           message: Total pollen index just crossed 200 (currently {{ states('sensor.total_pollen_index')
-            }} idx). High allergy risk — medication strongly recommended.
+            }} idx). High allergy risk — medication strongly recommended.{{ ' ' ~
+            google_note if google_note else '' }}
       - action: input_number.set_value
         target:
           entity_id: input_number.pollen_alert_level_reached
@@ -1442,7 +1483,8 @@
         data:
           title: ⚠️ Pollen High
           message: Total pollen index just crossed 150 (currently {{ states('sensor.total_pollen_index')
-            }} idx). You likely need allergy medication today.
+            }} idx). You likely need allergy medication today.{{ ' ' ~ google_note
+            if google_note else '' }}
       - action: input_number.set_value
         target:
           entity_id: input_number.pollen_alert_level_reached
@@ -1460,7 +1502,8 @@
         data:
           title: "\U0001F33F Pollen Moderate"
           message: Total pollen index just crossed 75 (currently {{ states('sensor.total_pollen_index')
-            }} idx). Sensitive individuals may want to take medication.
+            }} idx). Sensitive individuals may want to take medication.{{ ' ' ~ google_note
+            if google_note else '' }}
       - action: input_number.set_value
         target:
           entity_id: input_number.pollen_alert_level_reached
@@ -1496,7 +1539,7 @@
             ''sensor.kleenex_pollen_radar_ewing_weeds_level'': ''Weeds''} %}{{ type_map.get(trigger.entity_id,
             ''Pollen'') }} just jumped to {{ trigger.to_state.state | title }} (was
             {{ trigger.from_state.state | title }}). Consider taking your allergy
-            medication.'
+            medication.{{ '' '' ~ google_note if google_note else '''' }}'
   mode: single
   max_exceeded: silent
 - id: '1777633648574'
